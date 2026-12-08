@@ -6,19 +6,27 @@ use Drupal\Component\Utility\Html;
 use Drupal\Core\Config\ConfigFactory;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
+use Drupal\Core\State\StateInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
 use GuzzleHttp\ClientInterface;
 
 /**
- * Plugin to retrieve top pages data from a GitHub-hosted JSON file.
+ * Plugin to build the top pages blocks from paths stored in Drupal state.
+ *
+ * The paths are written by the top pages GitHub workflow.
  *
  * @TopPages (
  *   id = "top_pages",
  *   title = @Translation("Top Pages"),
- *   description = @Translation("Get top pages from GH action json.")
+ *   description = @Translation("Get top pages from Drupal state.")
  * )
  */
 class TopPages {
+
+  /**
+   * State key holding the base64-encoded JSON written by the GitHub workflow.
+   */
+  const STATE_KEY = 'oit.top_pages';
 
   /**
    * Host to pull page from.
@@ -84,6 +92,13 @@ class TopPages {
   protected $entityTypeManager;
 
   /**
+   * The state service.
+   *
+   * @var \Drupal\Core\State\StateInterface
+   */
+  protected $state;
+
+  /**
    * Constructs a new TopPages object.
    *
    * @param \Drupal\Core\Logger\LoggerChannelFactoryInterface $channelFactory
@@ -98,6 +113,8 @@ class TopPages {
    *   The Teams alert service.
    * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entity_type_manager
    *   The entity type manager.
+   * @param \Drupal\Core\State\StateInterface $state
+   *   The state service.
    */
   public function __construct(
     LoggerChannelFactoryInterface $channelFactory,
@@ -106,6 +123,7 @@ class TopPages {
     ClientInterface $http_client,
     TeamsAlert $teams_alert,
     EntityTypeManagerInterface $entity_type_manager,
+    StateInterface $state,
   ) {
     $this->logger = $channelFactory->get('oit');
     $this->configFactory = $config_factory;
@@ -113,40 +131,110 @@ class TopPages {
     $this->httpClient = $http_client;
     $this->teamsAlert = $teams_alert;
     $this->entityTypeManager = $entity_type_manager;
+    $this->state = $state;
 
     $this->host = $this->requestStack->getCurrentRequest()->getSchemeAndHttpHost();
   }
 
   /**
-   * Fetch top pages JSON data from the remote source.
+   * Decode and validate the top pages state value.
+   *
+   * @param string|null $value
+   *   The raw state value: base64-encoded JSON, or NULL when unset.
+   * @param \DateTimeImmutable $now
+   *   The current time, in the timezone used to compute dates.
+   *
+   * @return array{status: 'ok'|'today'|'stale'|'missing'|'invalid', date: ?string, paths: list<string>}
+   *   The status, the data date (YYYYMMDD) and the filtered paths.
    */
-  private function fetchData() {
-    // Get yesterdays date in the format YYYYMMDD.
-    $yesterday = date('Ymd', strtotime('-1 day'));
+  public static function decodeState(?string $value, \DateTimeImmutable $now): array {
+    $invalid = ['status' => 'invalid', 'date' => NULL, 'paths' => []];
 
-    try {
-      $response = $this->httpClient->request('GET', "https://ucboulder.github.io/oit_dingo/top/$yesterday.json");
-      $raw_data = $response->getBody()->getContents();
-
-      // Clean invalid UTF-8 characters.
-      $raw_data = mb_convert_encoding($raw_data, 'UTF-8', 'UTF-8');
-
-      $data = json_decode($raw_data, TRUE);
-      if ($data === NULL) {
-        $json_error = json_last_error_msg();
-        $this->logger->error('Could not decode top pages json. Error: ' . $json_error);
-        $data = [];
-      }
-      else {
-        $data = $data['requests']['data'] ?? [];
-      }
-    }
-    catch (\Exception $e) {
-      $this->logger->error('Could not retrieve top pages json: ' . $e->getMessage());
-      $data = [];
+    if ($value === NULL || $value === '') {
+      return ['status' => 'missing', 'date' => NULL, 'paths' => []];
     }
 
-    $this->fullTopPages = $data;
+    $json = base64_decode($value, TRUE);
+    if ($json === FALSE) {
+      return $invalid;
+    }
+    $data = json_decode($json, TRUE);
+    if (!is_array($data)) {
+      return $invalid;
+    }
+
+    $date = $data['date'] ?? NULL;
+    if (!is_string($date) || !preg_match('/^\d{8}$/', $date)) {
+      return $invalid;
+    }
+    $parsed = \DateTimeImmutable::createFromFormat('!Ymd', $date, $now->getTimezone());
+    if ($parsed === FALSE || $parsed->format('Ymd') !== $date) {
+      return $invalid;
+    }
+
+    $paths = $data['paths'] ?? NULL;
+    if (!is_array($paths) || !array_is_list($paths)) {
+      return $invalid;
+    }
+    foreach ($paths as $path) {
+      if (!is_string($path)) {
+        return $invalid;
+      }
+    }
+    $paths = array_values(array_filter($paths, static fn (string $path): bool => str_starts_with($path, '/services/') || str_starts_with($path, '/tutorial/')));
+
+    $today = $now->format('Ymd');
+    $yesterday = $now->modify('-1 day')->format('Ymd');
+    if ($date > $today) {
+      return $invalid;
+    }
+    if ($date === $today) {
+      $status = 'today';
+    }
+    elseif ($date === $yesterday) {
+      $status = 'ok';
+    }
+    else {
+      $status = 'stale';
+    }
+
+    return ['status' => $status, 'date' => $date, 'paths' => $paths];
+  }
+
+  /**
+   * Load top pages paths from Drupal state.
+   *
+   * @param string $block_title
+   *   The block title, used in log and alert messages.
+   */
+  private function fetchData(string $block_title) {
+    $value = $this->state->get(self::STATE_KEY);
+    if ($value !== NULL && !is_string($value)) {
+      // A non-string value cannot be valid; force the invalid status.
+      $value = '!';
+    }
+
+    // Hard-coded to Denver: the workflow runs in the Mountain-time evening,
+    // when the runner's UTC "yesterday" matches Denver's date.
+    $now = new \DateTimeImmutable('now', new \DateTimeZone('America/Denver'));
+    $result = self::decodeState($value, $now);
+    $status = $result['status'];
+
+    if ($status === 'ok') {
+      $this->fullTopPages = $result['paths'];
+    }
+    elseif ($status === 'today') {
+      $this->fullTopPages = $result['paths'];
+      $this->logger->warning('Top pages data for @title is dated today, not yesterday.', ['@title' => $block_title]);
+    }
+    else {
+      $this->fullTopPages = [];
+      $this->logger->error('Top pages data for @title is @status.', [
+        '@title' => $block_title,
+        '@status' => $status,
+      ]);
+      $this->teamsAlert->sendMessage("$block_title: top pages data is $status" . ($result['date'] ? " (date {$result['date']})" : ''), ['live']);
+    }
 
     $this->whitelistIp();
   }
@@ -175,12 +263,11 @@ class TopPages {
    * Top Pages List.
    */
   public function getTopPages() {
-    $this->fetchData();
+    $this->fetchData('Top Service Pages');
 
     $this->iteration = 0;
     foreach ($this->fullTopPages as $page) {
-      $url = $page['data'];
-      $url = explode('?', $url)[0];
+      $url = $page;
 
       if (str_starts_with($url, '/services/')) {
         if ($this->iteration < 9) {
@@ -222,13 +309,12 @@ class TopPages {
    * Top Tutorials List.
    */
   public function getTopTutorials() {
-    $this->fetchData();
+    $this->fetchData('Top Tutorials');
 
     $this->iteration = 0;
 
     foreach ($this->fullTopPages as $page) {
-      $url = $page['data'];
-      $url = explode('?', $url)[0];
+      $url = $page;
 
       if (str_starts_with($url, '/tutorial/')) {
         if ($this->iteration < 9) {
