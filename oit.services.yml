@@ -12,6 +12,7 @@ services:
         "@http_client",
         "@oit.teamsalert",
         "@entity_type.manager",
+        "@state",
       ]
   oit.smc:
     class: Drupal\oit\Plugin\Util\ServiceMaintenanceCompletion
