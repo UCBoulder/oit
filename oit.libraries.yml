@@ -99,18 +99,13 @@ gsap:
     /sites/default/files/gsap/minified/DrawSVGPlugin.min.js: {}
     /sites/default/files/gsap/minified/MorphSVGPlugin.min.js: {}
     /sites/default/files/gsap/minified/MotionPathPlugin.min.js: {}
-listjs:
-  remote: https://github.com/javve/list.js
-  version: 1.5.0
-  license:
-    name: MIT
-    gpl-compatible: false
-    url: 'https://github.com/javve/list.js/blob/master/LICENSE'
-  js:
-    /libraries/list.js/dist/list.min.js: { minified: true }
 downloads_search:
   js:
     js/oit_downloads_search.js: {}
+  dependencies:
+    - core/drupal
+    - core/once
+    - core/drupal.announce
   license:
     name: 'GPL-2.0-or-later'
     url: 'https://www.drupal.org/licensing/faq'

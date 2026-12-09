@@ -72,7 +72,6 @@ class PageAttachmentsHooks {
     if (!is_null($node)) {
       $id = is_string($node) ? $node : $node->id();
       if ($id == self::DOWNLOADS_NODE_ID) {
-        $attachments['#attached']['library'][] = 'oit/listjs';
         $attachments['#attached']['library'][] = 'oit/downloads_search';
       }
       if (!is_string($node)) {

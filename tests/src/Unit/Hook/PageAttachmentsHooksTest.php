@@ -89,7 +89,6 @@ class PageAttachmentsHooksTest extends DrupalUnitTestCase {
     $hooks = new PageAttachmentsHooks($this->routeMatch, $this->domain, $this->currentUser);
     $hooks->pageAttachmentsAlter($attachments);
 
-    $this->assertContains('oit/listjs', $attachments['#attached']['library']);
     $this->assertContains('oit/downloads_search', $attachments['#attached']['library']);
   }
 
@@ -120,7 +119,6 @@ class PageAttachmentsHooksTest extends DrupalUnitTestCase {
     $hooks->pageAttachmentsAlter($attachments);
 
     $this->assertContains('dingo/tutorial', $attachments['#attached']['library']);
-    $this->assertNotContains('oit/listjs', $attachments['#attached']['library']);
     $this->assertNotContains('oit/downloads_search', $attachments['#attached']['library']);
   }
 
@@ -143,7 +141,6 @@ class PageAttachmentsHooksTest extends DrupalUnitTestCase {
     $hooks = new PageAttachmentsHooks($this->routeMatch, $this->domain, $this->currentUser);
     $hooks->pageAttachmentsAlter($attachments);
 
-    $this->assertContains('oit/listjs', $attachments['#attached']['library']);
     $this->assertContains('oit/downloads_search', $attachments['#attached']['library']);
     $this->assertNotContains('dingo/tutorial', $attachments['#attached']['library']);
   }
