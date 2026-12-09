@@ -1,0 +1,52 @@
+/**
+ * @file
+ * Hierarchical Choices select depth styling (menu parent, taxonomy).
+ *
+ * js/oit_choices_tree.js replaces dash depth prefixes with
+ * data-label-class="oit-tree-depth-N" (0 = menu root, 1 = top level).
+ * Levels indent by 1.25rem and alternate black / muted navy so neighboring
+ * levels stay distinct without text fading out on deep trees. Scoped to the
+ * dropdown list so the selected value in the closed box is not indented.
+ * The Choices dropdown background is always white, so fixed colors are safe
+ * in Gin dark mode.
+ */
+
+.choices__list--dropdown .choices__item[data-label-class^="oit-tree-depth-"] {
+  color: #000;
+}
+
+/* Even levels: muted navy, close to the Gin blue accent (7.7:1 on white, AAA; 6.9:1 on the #f2f2f2 highlight, AA). */
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-2"],
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-4"],
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-6"],
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-8"] {
+  color: #24548f;
+}
+
+/* Menu roots, e.g. "<Main menu>" (taxonomy has none). */
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-0"] {
+  font-weight: 700;
+}
+
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-0"]:not(:first-child) {
+  border-top: 2px solid #999;
+}
+
+/* Top-level items: bold with a divider so they are easy to spot. */
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-1"] {
+  font-weight: 700;
+  padding-left: calc(10px + 1.25rem);
+}
+
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-1"]:not(:first-child) {
+  border-top: 1px solid #ccc;
+}
+
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-2"] { padding-left: calc(10px + 2.5rem); }
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-3"] { padding-left: calc(10px + 3.75rem); }
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-4"] { padding-left: calc(10px + 5rem); }
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-5"] { padding-left: calc(10px + 6.25rem); }
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-6"] { padding-left: calc(10px + 7.5rem); }
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-7"] { padding-left: calc(10px + 8.75rem); }
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-8"] { padding-left: calc(10px + 10rem); }
+.choices__list--dropdown .choices__item[data-label-class="oit-tree-depth-9"] { padding-left: calc(10px + 11.25rem); }

@@ -20,6 +20,20 @@ oit_node_page_form:
   license:
     name: 'GPL-2.0-or-later'
     url: 'https://www.drupal.org/licensing/faq'
+choices_tree:
+  css:
+    component:
+      css/oit_choices_tree.css: {}
+  js:
+    js/oit_choices_tree.js: {}
+  dependencies:
+    - core/jquery
+    - core/drupal
+    - core/once
+    - webform/webform.element.choices
+  license:
+    name: 'GPL-2.0-or-later'
+    url: 'https://www.drupal.org/licensing/faq'
 oit_clipboard:
   js:
     js/oit_clipboard.js: {}

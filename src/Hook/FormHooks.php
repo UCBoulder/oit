@@ -292,7 +292,7 @@ class FormHooks {
         $form['#attached']['library'][] = 'oit/oit_clipboard';
         $form['#attached']['library'][] = 'webform/webform.element.choices';
         $form['#attached']['library'][] = 'oit/oit_node_page_form';
-        self::attachChoices($form, ['field_oit_category', 'widget'], 10);
+        self::attachChoicesTree($form, ['field_oit_category', 'widget'], 10, 1, 1);
         self::attachChoices($form, ['field_services_related', 'widget'], 10);
         // The menu parent element is built by menu_ui, possibly after this
         // hook runs, so it is handled after the form is built.
@@ -355,8 +355,7 @@ class FormHooks {
         $form['field_oit_page_file_attatchment']['#group'] = 'oit_news_extras';
         $form['field_oit_news_front_image']['#group'] = 'oit_news_extras';
         $form['field_oit_page_related_content']['#group'] = 'oit_news_extras';
-        $form['#attached']['library'][] = 'webform/webform.element.choices';
-        self::attachChoices($form, ['field_oit_category', 'widget'], 10);
+        self::attachChoicesTree($form, ['field_oit_category', 'widget'], 10, 1, 1);
         $form['#validate'][] = [self::class, 'newsCategoriesValidate'];
         // Add submit handler.
         $form['actions']['submit']['#submit'][] = [self::class, 'newsNodeFormSubmit'];
@@ -418,9 +417,10 @@ class FormHooks {
         $form['field_tut_comp_type_d7']['#group'] = 'oit_page_extras';
         $form['upload']['#group'] = 'oit_page_extras';
         $form['#attached']['library'][] = 'webform/webform.element.choices';
-        foreach (['field_tut_ref_service', 'field_tut_ref_tut', 'field_oit_category', 'field_tut_back_btn'] as $field) {
+        foreach (['field_tut_ref_service', 'field_tut_ref_tut', 'field_tut_back_btn'] as $field) {
           self::attachChoices($form, [$field, 'widget'], 10);
         }
+        self::attachChoicesTree($form, ['field_oit_category', 'widget'], 10, 1, 1);
         break;
     }
   }
@@ -434,14 +434,49 @@ class FormHooks {
    *   The array parents of the select element within the form.
    * @param int $search_limit
    *   The Choices searchResultLimit option; -1 means unlimited.
+   * @param string $class
+   *   The class that selects the JS behavior initializing Choices. Defaults
+   *   to webform's generic Choices behavior.
    */
-  public static function attachChoices(array &$form, array $parents, int $search_limit): void {
+  public static function attachChoices(array &$form, array $parents, int $search_limit, string $class = 'js-webform-choices'): void {
     if (!NestedArray::keyExists($form, $parents)) {
       return;
     }
     $element = &NestedArray::getValue($form, $parents);
-    $element['#attributes']['class'][] = 'js-webform-choices';
+    $element['#attributes']['class'][] = $class;
     $element['#attributes']['data-options'] = json_encode(['searchResultLimit' => $search_limit]);
+  }
+
+  /**
+   * Turns a hierarchical select into a Choices.js element with level styling.
+   *
+   * Uses its own class instead of js-webform-choices: js/oit_choices_tree.js
+   * initializes it so it can turn the dash depth prefixes into per-level
+   * classes before Choices reads the options. Attaches the oit/choices_tree
+   * library to the element, so callers need nothing else.
+   *
+   * @param array<string, mixed> $form
+   *   The form array, passed by reference.
+   * @param array<int, string> $parents
+   *   The array parents of the select element within the form.
+   * @param int $search_limit
+   *   The Choices searchResultLimit option; -1 means unlimited.
+   * @param int $step
+   *   Dashes per level in the option labels: 2 for menus ("-- "), 1 for
+   *   taxonomy ("-").
+   * @param int $offset
+   *   Added to each option's depth so top-level items get depth 1. Use 0 for
+   *   menus (the "<Menu>" roots are depth 0) and 1 for taxonomy.
+   */
+  public static function attachChoicesTree(array &$form, array $parents, int $search_limit, int $step, int $offset): void {
+    if (!NestedArray::keyExists($form, $parents)) {
+      return;
+    }
+    self::attachChoices($form, $parents, $search_limit, 'oit-choices-tree');
+    $element = &NestedArray::getValue($form, $parents);
+    $element['#attributes']['data-tree-step'] = (string) $step;
+    $element['#attributes']['data-tree-offset'] = (string) $offset;
+    $element['#attached']['library'][] = 'oit/choices_tree';
   }
 
   /**
@@ -456,7 +491,7 @@ class FormHooks {
    *   The form array.
    */
   public static function menuParentChoicesAfterBuild(array $form, FormStateInterface $form_state): array {
-    self::attachChoices($form, ['menu', 'link', 'menu_parent'], -1);
+    self::attachChoicesTree($form, ['menu', 'link', 'menu_parent'], -1, 2, 0);
     return $form;
   }
 
