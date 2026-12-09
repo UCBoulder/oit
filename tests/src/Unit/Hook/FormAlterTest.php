@@ -39,6 +39,7 @@ use Symfony\Component\HttpFoundation\RequestStack;
 #[Group('oit')]
 #[CoversMethod(FormHooks::class, 'formAlter')]
 #[CoversMethod(FormHooks::class, 'attachChoices')]
+#[CoversMethod(FormHooks::class, 'attachChoicesTree')]
 #[CoversMethod(FormHooks::class, 'menuParentChoicesAfterBuild')]
 #[CoversMethod(FormHooks::class, 'newsNodeFormSubmit')]
 class FormAlterTest extends DrupalUnitTestCase {
@@ -740,9 +741,8 @@ class FormAlterTest extends DrupalUnitTestCase {
     $this->assertSame('advanced', $form['oit_news_extras']['#group']);
     $this->assertSame(100, $form['oit_news_extras']['#weight']);
 
-    $this->assertContains('webform/webform.element.choices', $form['#attached']['library']);
-    $this->assertNotContains('webform/webform.element.select2', $form['#attached']['library']);
-    $this->assertNotContains('oit/oit_node_news_form', $form['#attached']['library']);
+    $this->assertNotContains('webform/webform.element.select2', $form['#attached']['library'] ?? []);
+    $this->assertNotContains('oit/oit_node_news_form', $form['#attached']['library'] ?? []);
     $this->assertContains([FormHooks::class, 'newsCategoriesValidate'], $form['#validate']);
     $this->assertContains([FormHooks::class, 'newsNodeFormSubmit'], $form['actions']['submit']['#submit']);
   }
@@ -841,10 +841,34 @@ class FormAlterTest extends DrupalUnitTestCase {
    *   The element.
    * @param int $limit
    *   The expected searchResultLimit.
+   * @param string $class
+   *   The expected initializing class.
    */
-  protected function assertChoices(array $element, int $limit): void {
-    $this->assertContains('js-webform-choices', $element['#attributes']['class']);
+  protected function assertChoices(array $element, int $limit, string $class = 'js-webform-choices'): void {
+    $this->assertContains($class, $element['#attributes']['class']);
     $this->assertSame('{"searchResultLimit":' . $limit . '}', $element['#attributes']['data-options']);
+  }
+
+  /**
+   * Asserts an element is a hierarchical (tree) Choices select.
+   *
+   * @param array<string, mixed> $element
+   *   The element.
+   * @param int $limit
+   *   The expected searchResultLimit.
+   * @param int $step
+   *   The expected dashes per level.
+   * @param int $offset
+   *   The expected depth offset.
+   */
+  protected function assertChoicesTree(array $element, int $limit, int $step, int $offset): void {
+    $this->assertChoices($element, $limit, 'oit-choices-tree');
+    // Must not also be picked up by webform's generic Choices behavior, or
+    // Choices would be initialized twice on the same select.
+    $this->assertNotContains('js-webform-choices', $element['#attributes']['class']);
+    $this->assertSame((string) $step, $element['#attributes']['data-tree-step']);
+    $this->assertSame((string) $offset, $element['#attributes']['data-tree-offset']);
+    $this->assertContains('oit/choices_tree', $element['#attached']['library']);
   }
 
   /**
@@ -854,7 +878,7 @@ class FormAlterTest extends DrupalUnitTestCase {
     $fields = ['field_oit_category', 'field_services_related'];
     $form = $this->runFormAlter('node_page_form', $this->formWithWidgets($fields));
 
-    $this->assertChoices($form['field_oit_category']['widget'], 10);
+    $this->assertChoicesTree($form['field_oit_category']['widget'], 10, 1, 1);
     $this->assertChoices($form['field_services_related']['widget'], 10);
   }
 
@@ -890,7 +914,7 @@ class FormAlterTest extends DrupalUnitTestCase {
 
     $form = FormHooks::menuParentChoicesAfterBuild($form, $form_state);
 
-    $this->assertChoices($form['menu']['link']['menu_parent'], -1);
+    $this->assertChoicesTree($form['menu']['link']['menu_parent'], -1, 2, 0);
   }
 
   /**
@@ -911,7 +935,7 @@ class FormAlterTest extends DrupalUnitTestCase {
   public function testNewsFormAppliesChoices(): void {
     $form = $this->runFormAlter('node_news_form', $this->formWithWidgets(['field_oit_category']));
 
-    $this->assertChoices($form['field_oit_category']['widget'], 10);
+    $this->assertChoicesTree($form['field_oit_category']['widget'], 10, 1, 1);
   }
 
   /**
@@ -922,15 +946,15 @@ class FormAlterTest extends DrupalUnitTestCase {
     $fields = [
       'field_tut_ref_service',
       'field_tut_ref_tut',
-      'field_oit_category',
       'field_tut_back_btn',
     ];
-    $form = $this->runFormAlter($form_id, $this->formWithWidgets($fields));
+    $form = $this->runFormAlter($form_id, $this->formWithWidgets(array_merge($fields, ['field_oit_category'])));
 
     $this->assertContains('webform/webform.element.choices', $form['#attached']['library']);
     foreach ($fields as $field) {
       $this->assertChoices($form[$field]['widget'], 10);
     }
+    $this->assertChoicesTree($form['field_oit_category']['widget'], 10, 1, 1);
   }
 
   /**
@@ -952,6 +976,16 @@ class FormAlterTest extends DrupalUnitTestCase {
   public function testAttachChoicesNoopWhenMissing(): void {
     $form = [];
     FormHooks::attachChoices($form, ['field_x', 'widget'], 10);
+
+    $this->assertSame([], $form);
+  }
+
+  /**
+   * Tests attachChoicesTree does not create elements that are missing.
+   */
+  public function testAttachChoicesTreeNoopWhenMissing(): void {
+    $form = [];
+    FormHooks::attachChoicesTree($form, ['field_x', 'widget'], 10, 1, 1);
 
     $this->assertSame([], $form);
   }
