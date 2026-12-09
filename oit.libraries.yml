@@ -9,12 +9,6 @@ oit_404:
   license:
     name: 'GPL-2.0-or-later'
     url: 'https://www.drupal.org/licensing/faq'
-oit_node_news_form:
-  js:
-    js/oit_node_news_form.js: {}
-  license:
-    name: 'GPL-2.0-or-later'
-    url: 'https://www.drupal.org/licensing/faq'
 oit_node_page_form:
   js:
     js/oit_node_page_form.js: {}
@@ -120,17 +114,6 @@ gin_sa:
   css:
     theme:
       css/gin_servicealert.css: {}
-  license:
-    name: 'GPL-2.0-or-later'
-    url: 'https://www.drupal.org/licensing/faq'
-gin_select:
-  js:
-    js/gin_add_select2.js: {}
-  dependencies:
-    - core/drupal
-    - core/jquery
-    - core/once
-    - webform/webform.element.select2
   license:
     name: 'GPL-2.0-or-later'
     url: 'https://www.drupal.org/licensing/faq'

@@ -79,42 +79,18 @@ class PreprocessHooksTest extends DrupalUnitTestCase {
   }
 
   /**
-   * Tests the gin_select library is attached for the tutorial add form.
+   * Tests the tutorial forms no longer attach any library.
    */
-  public function testPreprocessAttachesGinSelectForTutorialAddForm(): void {
+  public function testPreprocessAttachesNothingForTutorialForms(): void {
     $this->setActiveTheme('gin');
     $this->currentPath->method('getPath')->willReturn('/some/other/path');
 
-    $variables = ['form' => ['#id' => 'node-tutorial-form']];
-    $this->buildHooks()->preprocess($variables, 'page');
+    foreach (['node-tutorial-form', 'node-tutorial-edit-form'] as $form_id) {
+      $variables = ['form' => ['#id' => $form_id]];
+      $this->buildHooks()->preprocess($variables, 'page');
 
-    $this->assertSame(['oit/gin_select'], $variables['#attached']['library']);
-  }
-
-  /**
-   * Tests the gin_select library is attached for the tutorial edit form.
-   */
-  public function testPreprocessAttachesGinSelectForTutorialEditForm(): void {
-    $this->setActiveTheme('gin');
-    $this->currentPath->method('getPath')->willReturn('/some/other/path');
-
-    $variables = ['form' => ['#id' => 'node-tutorial-edit-form']];
-    $this->buildHooks()->preprocess($variables, 'page');
-
-    $this->assertSame(['oit/gin_select'], $variables['#attached']['library']);
-  }
-
-  /**
-   * Tests both libraries attach together, gingerbread first.
-   */
-  public function testPreprocessAttachesBothLibrariesInOrder(): void {
-    $this->setActiveTheme('gin');
-    $this->currentPath->method('getPath')->willReturn('/node/add');
-
-    $variables = ['form' => ['#id' => 'node-tutorial-form']];
-    $this->buildHooks()->preprocess($variables, 'page');
-
-    $this->assertSame(['oit/gingerbread', 'oit/gin_select'], $variables['#attached']['library']);
+      $this->assertArrayNotHasKey('#attached', $variables);
+    }
   }
 
   /**

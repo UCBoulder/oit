@@ -36,13 +36,9 @@ class PreprocessHooks {
   public function preprocess(array &$variables, $hook): void {
     $theme = $this->themeManager->getActiveTheme()->getName();
     if ($theme == 'gin') {
-      $form_id = $variables['form']['#id'] ?? '';
       $current_path = $this->currentPath->getPath();
       if ($current_path == '/node/add') {
         $variables['#attached']['library'][] = 'oit/gingerbread';
-      }
-      if ($form_id == 'node-tutorial-form' || $form_id == 'node-tutorial-edit-form') {
-        $variables['#attached']['library'][] = 'oit/gin_select';
       }
     }
   }
