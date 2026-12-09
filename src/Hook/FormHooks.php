@@ -15,6 +15,7 @@ use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\Component\Utility\NestedArray;
 use Drupal\Component\Utility\UrlHelper;
 use Drupal\Component\Utility\Xss;
 use Drupal\node\NodeInterface;
@@ -289,8 +290,13 @@ class FormHooks {
           }
         }
         $form['#attached']['library'][] = 'oit/oit_clipboard';
-        $form['#attached']['library'][] = 'webform/webform.element.select2';
+        $form['#attached']['library'][] = 'webform/webform.element.choices';
         $form['#attached']['library'][] = 'oit/oit_node_page_form';
+        self::attachChoices($form, ['field_oit_category', 'widget'], 10);
+        self::attachChoices($form, ['field_services_related', 'widget'], 10);
+        // The menu parent element is built by menu_ui, possibly after this
+        // hook runs, so it is handled after the form is built.
+        $form['#after_build'][] = [self::class, 'menuParentChoicesAfterBuild'];
         $form['oit_advanced'] = [
           '#type' => 'inline_template',
           '#template' => '<details><summary>{{ summary }}</summary>
@@ -349,8 +355,8 @@ class FormHooks {
         $form['field_oit_page_file_attatchment']['#group'] = 'oit_news_extras';
         $form['field_oit_news_front_image']['#group'] = 'oit_news_extras';
         $form['field_oit_page_related_content']['#group'] = 'oit_news_extras';
-        $form['#attached']['library'][] = 'webform/webform.element.select2';
-        $form['#attached']['library'][] = 'oit/oit_node_news_form';
+        $form['#attached']['library'][] = 'webform/webform.element.choices';
+        self::attachChoices($form, ['field_oit_category', 'widget'], 10);
         $form['#validate'][] = [self::class, 'newsCategoriesValidate'];
         // Add submit handler.
         $form['actions']['submit']['#submit'][] = [self::class, 'newsNodeFormSubmit'];
@@ -411,8 +417,47 @@ class FormHooks {
         $form['taxonomy_vocabulary_11']['#group'] = 'oit_page_extras';
         $form['field_tut_comp_type_d7']['#group'] = 'oit_page_extras';
         $form['upload']['#group'] = 'oit_page_extras';
+        $form['#attached']['library'][] = 'webform/webform.element.choices';
+        foreach (['field_tut_ref_service', 'field_tut_ref_tut', 'field_oit_category', 'field_tut_back_btn'] as $field) {
+          self::attachChoices($form, [$field, 'widget'], 10);
+        }
         break;
     }
+  }
+
+  /**
+   * Turns a select element into a Choices.js element.
+   *
+   * @param array<string, mixed> $form
+   *   The form array, passed by reference.
+   * @param array<int, string> $parents
+   *   The array parents of the select element within the form.
+   * @param int $search_limit
+   *   The Choices searchResultLimit option; -1 means unlimited.
+   */
+  public static function attachChoices(array &$form, array $parents, int $search_limit): void {
+    if (!NestedArray::keyExists($form, $parents)) {
+      return;
+    }
+    $element = &NestedArray::getValue($form, $parents);
+    $element['#attributes']['class'][] = 'js-webform-choices';
+    $element['#attributes']['data-options'] = json_encode(['searchResultLimit' => $search_limit]);
+  }
+
+  /**
+   * Form #after_build callback applying Choices to the menu parent select.
+   *
+   * @param array<string, mixed> $form
+   *   The form array.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
+   *
+   * @return array<string, mixed>
+   *   The form array.
+   */
+  public static function menuParentChoicesAfterBuild(array $form, FormStateInterface $form_state): array {
+    self::attachChoices($form, ['menu', 'link', 'menu_parent'], -1);
+    return $form;
   }
 
   /**

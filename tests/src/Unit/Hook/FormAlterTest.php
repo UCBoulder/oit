@@ -38,6 +38,8 @@ use Symfony\Component\HttpFoundation\RequestStack;
  */
 #[Group('oit')]
 #[CoversMethod(FormHooks::class, 'formAlter')]
+#[CoversMethod(FormHooks::class, 'attachChoices')]
+#[CoversMethod(FormHooks::class, 'menuParentChoicesAfterBuild')]
 #[CoversMethod(FormHooks::class, 'newsNodeFormSubmit')]
 class FormAlterTest extends DrupalUnitTestCase {
 
@@ -649,7 +651,8 @@ class FormAlterTest extends DrupalUnitTestCase {
     $this->assertArrayHasKey('#context', $form['oit_advanced']);
 
     $this->assertContains('oit/oit_clipboard', $form['#attached']['library']);
-    $this->assertContains('webform/webform.element.select2', $form['#attached']['library']);
+    $this->assertContains('webform/webform.element.choices', $form['#attached']['library']);
+    $this->assertNotContains('webform/webform.element.select2', $form['#attached']['library']);
     $this->assertContains('oit/oit_node_page_form', $form['#attached']['library']);
   }
 
@@ -737,8 +740,9 @@ class FormAlterTest extends DrupalUnitTestCase {
     $this->assertSame('advanced', $form['oit_news_extras']['#group']);
     $this->assertSame(100, $form['oit_news_extras']['#weight']);
 
-    $this->assertContains('webform/webform.element.select2', $form['#attached']['library']);
-    $this->assertContains('oit/oit_node_news_form', $form['#attached']['library']);
+    $this->assertContains('webform/webform.element.choices', $form['#attached']['library']);
+    $this->assertNotContains('webform/webform.element.select2', $form['#attached']['library']);
+    $this->assertNotContains('oit/oit_node_news_form', $form['#attached']['library']);
     $this->assertContains([FormHooks::class, 'newsCategoriesValidate'], $form['#validate']);
     $this->assertContains([FormHooks::class, 'newsNodeFormSubmit'], $form['actions']['submit']['#submit']);
   }
@@ -810,6 +814,149 @@ class FormAlterTest extends DrupalUnitTestCase {
   }
 
   /* --------------------------------------------------------------------
+   * Choices.js integration.
+   * ------------------------------------------------------------------ */
+
+  /**
+   * Builds a form containing select widgets for the given fields.
+   *
+   * @param array<int, string> $fields
+   *   Field names to include.
+   *
+   * @return array<string, mixed>
+   *   The form array.
+   */
+  protected function formWithWidgets(array $fields): array {
+    $form = [];
+    foreach ($fields as $field) {
+      $form[$field]['widget'] = ['#type' => 'select'];
+    }
+    return $form;
+  }
+
+  /**
+   * Asserts an element has the Choices class and the expected limit.
+   *
+   * @param array<string, mixed> $element
+   *   The element.
+   * @param int $limit
+   *   The expected searchResultLimit.
+   */
+  protected function assertChoices(array $element, int $limit): void {
+    $this->assertContains('js-webform-choices', $element['#attributes']['class']);
+    $this->assertSame('{"searchResultLimit":' . $limit . '}', $element['#attributes']['data-options']);
+  }
+
+  /**
+   * Tests the page form applies Choices to its widgets.
+   */
+  public function testPageFormAppliesChoices(): void {
+    $fields = ['field_oit_category', 'field_services_related'];
+    $form = $this->runFormAlter('node_page_form', $this->formWithWidgets($fields));
+
+    $this->assertChoices($form['field_oit_category']['widget'], 10);
+    $this->assertChoices($form['field_services_related']['widget'], 10);
+  }
+
+  /**
+   * Tests the page form registers the menu parent after_build callback.
+   */
+  #[DataProvider('pageFormIdProvider')]
+  public function testPageFormRegistersMenuParentAfterBuild(string $form_id): void {
+    $form = $this->runFormAlter($form_id);
+
+    $this->assertContains([FormHooks::class, 'menuParentChoicesAfterBuild'], $form['#after_build']);
+  }
+
+  /**
+   * Data provider for page form ids.
+   *
+   * @return array<string, array<int, string>>
+   *   Test cases.
+   */
+  public static function pageFormIdProvider(): array {
+    return [
+      'node_page_form' => ['node_page_form'],
+      'node_page_edit_form' => ['node_page_edit_form'],
+    ];
+  }
+
+  /**
+   * Tests the after_build callback applies Choices with unlimited results.
+   */
+  public function testMenuParentChoicesAfterBuildSetsUnlimited(): void {
+    $form = ['menu' => ['link' => ['menu_parent' => ['#type' => 'select']]]];
+    $form_state = $this->createMock(FormStateInterface::class);
+
+    $form = FormHooks::menuParentChoicesAfterBuild($form, $form_state);
+
+    $this->assertChoices($form['menu']['link']['menu_parent'], -1);
+  }
+
+  /**
+   * Tests the after_build callback is a no-op when menu_parent is absent.
+   */
+  public function testMenuParentChoicesAfterBuildNoopWhenAbsent(): void {
+    $form = ['menu' => ['link' => []]];
+    $form_state = $this->createMock(FormStateInterface::class);
+
+    $form = FormHooks::menuParentChoicesAfterBuild($form, $form_state);
+
+    $this->assertSame(['menu' => ['link' => []]], $form);
+  }
+
+  /**
+   * Tests the news form applies Choices to the category widget.
+   */
+  public function testNewsFormAppliesChoices(): void {
+    $form = $this->runFormAlter('node_news_form', $this->formWithWidgets(['field_oit_category']));
+
+    $this->assertChoices($form['field_oit_category']['widget'], 10);
+  }
+
+  /**
+   * Tests the tutorial form applies Choices to its widgets.
+   */
+  #[DataProvider('tutorialFormIdProvider')]
+  public function testTutorialFormAppliesChoices(string $form_id): void {
+    $fields = [
+      'field_tut_ref_service',
+      'field_tut_ref_tut',
+      'field_oit_category',
+      'field_tut_back_btn',
+    ];
+    $form = $this->runFormAlter($form_id, $this->formWithWidgets($fields));
+
+    $this->assertContains('webform/webform.element.choices', $form['#attached']['library']);
+    foreach ($fields as $field) {
+      $this->assertChoices($form[$field]['widget'], 10);
+    }
+  }
+
+  /**
+   * Data provider for tutorial form ids.
+   *
+   * @return array<string, array<int, string>>
+   *   Test cases.
+   */
+  public static function tutorialFormIdProvider(): array {
+    return [
+      'node_tutorial_form' => ['node_tutorial_form'],
+      'node_tutorial_edit_form' => ['node_tutorial_edit_form'],
+    ];
+  }
+
+  /**
+   * Tests attachChoices does not create elements that are missing.
+   */
+  public function testAttachChoicesNoopWhenMissing(): void {
+    $form = [];
+    FormHooks::attachChoices($form, ['field_x', 'widget'], 10);
+
+    $this->assertSame([], $form);
+  }
+
+  /* --------------------------------------------------------------------
    * Tutorial node form.
    * ------------------------------------------------------------------ */
 
@@ -822,6 +969,7 @@ class FormAlterTest extends DrupalUnitTestCase {
     $this->assertSame('details', $form['oit_page_extras']['#type']);
     $this->assertSame('advanced', $form['oit_page_extras']['#group']);
     $this->assertSame(100, $form['oit_page_extras']['#weight']);
+    $this->assertContains('webform/webform.element.choices', $form['#attached']['library']);
   }
 
   /**
