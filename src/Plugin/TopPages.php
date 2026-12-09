@@ -3,17 +3,18 @@
 namespace Drupal\oit\Plugin;
 
 use Drupal\Component\Utility\Html;
-use Drupal\Core\Config\ConfigFactory;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
+use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\Core\State\StateInterface;
-use Symfony\Component\HttpFoundation\RequestStack;
-use GuzzleHttp\ClientInterface;
+use Drupal\path_alias\AliasManagerInterface;
 
 /**
  * Plugin to build the top pages blocks from paths stored in Drupal state.
  *
- * The paths are written by the top pages GitHub workflow.
+ * The paths are written by the top pages GitHub workflow. Each path is
+ * resolved to a node through its path alias, and the node title is used as
+ * the link text. Only nodes that anonymous users can view are listed.
  *
  * @TopPages (
  *   id = "top_pages",
@@ -29,46 +30,33 @@ class TopPages {
   const STATE_KEY = 'oit.top_pages';
 
   /**
-   * Host to pull page from.
-   *
-   * @var string
+   * Number of links in each block.
    */
-  private $host;
+  const BLOCK_COUNT = 9;
 
   /**
-   * Iteration.
-   *
-   * @var int
+   * Title fragments excluded from Top Service Pages.
    */
-  private $iteration;
+  const SERVICE_EXCLUDES = [
+    'Federated Identity Service',
+    'Computing Labs',
+  ];
 
   /**
-   * Top pages json.
-   *
-   * @var array
+   * Title fragments excluded from Top Tutorials.
    */
-  private $fullTopPages;
+  const TUTORIAL_EXCLUDES = [
+    'Federated Identity Service',
+    'Clear the Mobile Web Browser Cache',
+    'Clear the Web Browser Cache',
+  ];
 
   /**
-   * The Teams logging channel.
+   * The oit logging channel.
    *
    * @var \Drupal\Core\Logger\LoggerChannelInterface
    */
   protected $logger;
-
-  /**
-   * ConfigFactory.
-   *
-   * @var \Drupal\Core\Config\ConfigFactory
-   */
-  protected $configFactory;
-
-  /**
-   * The request stack.
-   *
-   * @var \Symfony\Component\HttpFoundation\RequestStack
-   */
-  protected $requestStack;
 
   /**
    * Send teams alert.
@@ -76,13 +64,6 @@ class TopPages {
    * @var \Drupal\oit\Plugin\TeamsAlert
    */
   protected $teamsAlert;
-
-  /**
-   * The HTTP client.
-   *
-   * @var \GuzzleHttp\ClientInterface
-   */
-  protected $httpClient;
 
   /**
    * The entity type manager.
@@ -99,41 +80,38 @@ class TopPages {
   protected $state;
 
   /**
+   * The path alias manager.
+   *
+   * @var \Drupal\path_alias\AliasManagerInterface
+   */
+  protected $aliasManager;
+
+  /**
    * Constructs a new TopPages object.
    *
    * @param \Drupal\Core\Logger\LoggerChannelFactoryInterface $channelFactory
    *   The logger channel factory.
-   * @param \Drupal\Core\Config\ConfigFactory $config_factory
-   *   The config factory.
-   * @param \Symfony\Component\HttpFoundation\RequestStack $request_stack
-   *   The request stack.
-   * @param \GuzzleHttp\ClientInterface $http_client
-   *   The HTTP client.
    * @param \Drupal\oit\Plugin\TeamsAlert $teams_alert
    *   The Teams alert service.
    * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entity_type_manager
    *   The entity type manager.
    * @param \Drupal\Core\State\StateInterface $state
    *   The state service.
+   * @param \Drupal\path_alias\AliasManagerInterface $alias_manager
+   *   The path alias manager.
    */
   public function __construct(
     LoggerChannelFactoryInterface $channelFactory,
-    ConfigFactory $config_factory,
-    RequestStack $request_stack,
-    ClientInterface $http_client,
     TeamsAlert $teams_alert,
     EntityTypeManagerInterface $entity_type_manager,
     StateInterface $state,
+    AliasManagerInterface $alias_manager,
   ) {
     $this->logger = $channelFactory->get('oit');
-    $this->configFactory = $config_factory;
-    $this->requestStack = $request_stack;
-    $this->httpClient = $http_client;
     $this->teamsAlert = $teams_alert;
     $this->entityTypeManager = $entity_type_manager;
     $this->state = $state;
-
-    $this->host = $this->requestStack->getCurrentRequest()->getSchemeAndHttpHost();
+    $this->aliasManager = $alias_manager;
   }
 
   /**
@@ -204,10 +182,15 @@ class TopPages {
   /**
    * Load top pages paths from Drupal state.
    *
+   * Logs and alerts when the data is not usable.
+   *
    * @param string $block_title
    *   The block title, used in log and alert messages.
+   *
+   * @return list<string>
+   *   The paths, or an empty list when the data is not usable.
    */
-  private function fetchData(string $block_title) {
+  private function fetchData(string $block_title): array {
     $value = $this->state->get(self::STATE_KEY);
     if ($value !== NULL && !is_string($value)) {
       // A non-string value cannot be valid; force the invalid status.
@@ -221,136 +204,109 @@ class TopPages {
     $status = $result['status'];
 
     if ($status === 'ok') {
-      $this->fullTopPages = $result['paths'];
+      return $result['paths'];
     }
-    elseif ($status === 'today') {
-      $this->fullTopPages = $result['paths'];
+    if ($status === 'today') {
       $this->logger->warning('Top pages data for @title is dated today, not yesterday.', ['@title' => $block_title]);
-    }
-    else {
-      $this->fullTopPages = [];
-      $this->logger->error('Top pages data for @title is @status.', [
-        '@title' => $block_title,
-        '@status' => $status,
-      ]);
-      $this->teamsAlert->sendMessage("$block_title: top pages data is $status" . ($result['date'] ? " (date {$result['date']})" : ''), ['live']);
+      return $result['paths'];
     }
 
-    $this->whitelistIp();
+    $this->logger->error('Top pages data for @title is @status.', [
+      '@title' => $block_title,
+      '@status' => $status,
+    ]);
+    $this->teamsAlert->sendMessage("$block_title: top pages data is $status" . ($result['date'] ? " (date {$result['date']})" : ''), ['live']);
+    return [];
   }
 
   /**
-   * Whitelist ip to prevent ban.
+   * Resolve paths to anonymously viewable nodes and their titles.
+   *
+   * Paths are kept in order. A path is skipped when it does not start with
+   * $prefix, has no alias pointing to a node, points to a node anonymous
+   * users cannot view, or the node title contains one of $excludes or
+   * repeats a title already listed.
+   *
+   * @param list<string> $paths
+   *   Aliased paths, most visited first.
+   * @param string $prefix
+   *   Only paths starting with this prefix are used.
+   * @param list<string> $excludes
+   *   Case-sensitive title fragments to skip.
+   * @param int $limit
+   *   The maximum number of pages to return.
+   *
+   * @return list<array{title: string, url: string}>
+   *   The resolved pages.
    */
-  public function whitelistIp() {
-    // Get current user ip.
-    $ip = $this->requestStack->getCurrentRequest()->getClientIp();
-    if (empty($ip)) {
-      return;
+  public function resolvePages(array $paths, string $prefix, array $excludes, int $limit): array {
+    $nids = [];
+    foreach ($paths as $path) {
+      if (!str_starts_with($path, $prefix) || isset($nids[$path])) {
+        continue;
+      }
+      $system_path = $this->aliasManager->getPathByAlias($path);
+      if (preg_match('#^/node/(\d+)$#', $system_path, $matches)) {
+        $nids[$path] = (int) $matches[1];
+      }
     }
-    $autoban_settings = $this->configFactory->getEditable('autoban.settings');
-    $whitelist_raw = $autoban_settings->get('autoban_whitelist') ?? '';
-    $entries = array_filter(array_map('trim', explode("\n", $whitelist_raw)));
-    // Add ip to whitelist if it doesn't already exist (exact match).
-    if (!in_array($ip, $entries, TRUE)) {
-      $entries[] = $ip;
-      $autoban_settings->set('autoban_whitelist', implode("\n", $entries))->save();
-      $this->logger->debug('Added ip to whitelist: ' . $ip);
+    if (!$nids) {
+      return [];
     }
+
+    $nodes = $this->entityTypeManager->getStorage('node')->loadMultiple(array_unique(array_values($nids)));
+    $anonymous = new AnonymousUserSession();
+
+    $pages = [];
+    $titles = [];
+    foreach ($nids as $path => $nid) {
+      $node = $nodes[$nid] ?? NULL;
+      // Covers unpublished nodes and permissions_by_term restrictions, which
+      // send anonymous visitors to the SSO login.
+      if ($node === NULL || !$node->access('view', $anonymous)) {
+        continue;
+      }
+      $title = trim((string) $node->label());
+      if ($title === '' || isset($titles[$title])) {
+        continue;
+      }
+      foreach ($excludes as $exclude) {
+        if (str_contains($title, $exclude)) {
+          continue 2;
+        }
+      }
+      $titles[$title] = TRUE;
+      $pages[] = ['title' => $title, 'url' => $path];
+      if (count($pages) >= $limit) {
+        break;
+      }
+    }
+
+    return $pages;
   }
 
   /**
    * Top Pages List.
    */
   public function getTopPages() {
-    $this->fetchData('Top Service Pages');
-
-    $this->iteration = 0;
-    foreach ($this->fullTopPages as $page) {
-      $url = $page;
-
-      if (str_starts_with($url, '/services/')) {
-        if ($this->iteration < 9) {
-          $title = $this->titleLookup($url);
-
-          // If title does not contain 'Log in'.
-          if (str_contains($title, 'Log in') ||
-            str_contains($title, 'Federated Identity Service') ||
-            str_contains($title, 'Computing Labs')
-          ) {
-            continue;
-          }
-
-          // If Title already exists.
-          if (isset($top_pages)) {
-            $titles = array_column($top_pages, 'title');
-            if (in_array($title, $titles)) {
-              continue;
-            }
-          }
-
-          $top_pages[] = [
-            'title' => $title,
-            'url' => $url,
-          ];
-
-          $this->iteration++;
-        }
-      }
+    $paths = $this->fetchData('Top Service Pages');
+    if (!$paths) {
+      return;
     }
-
-    if (isset($top_pages)) {
-      $this->buildSaveBlock(9, $top_pages, 152, "Top Service Pages", "/services#az", "top-services");
-    }
-
+    $top_pages = $this->resolvePages($paths, '/services/', self::SERVICE_EXCLUDES, self::BLOCK_COUNT);
+    $this->buildSaveBlock(self::BLOCK_COUNT, $top_pages, 152, "Top Service Pages", "/services#az", "top-services");
   }
 
   /**
    * Top Tutorials List.
    */
   public function getTopTutorials() {
-    $this->fetchData('Top Tutorials');
-
-    $this->iteration = 0;
-
-    foreach ($this->fullTopPages as $page) {
-      $url = $page;
-
-      if (str_starts_with($url, '/tutorial/')) {
-        if ($this->iteration < 9) {
-          $title = $this->titleLookup($url);
-
-          // If title does not contain 'Log in'.
-          if (str_contains($title, 'Log in') ||
-            str_contains($title, 'Federated Identity Service') ||
-            str_contains($title, 'Clear the Mobile Web Browser Cache') ||
-            str_contains($title, 'Clear the Web Browser Cache')
-          ) {
-            continue;
-          }
-
-          // If Title already exists.
-          if (isset($top_tutorials)) {
-            $titles = array_column($top_tutorials, 'title');
-            if (in_array($title, $titles)) {
-              continue;
-            }
-          }
-
-          $top_tutorials[] = [
-            'title' => $title,
-            'url' => $url,
-          ];
-
-          $this->iteration++;
-        }
-      }
+    $paths = $this->fetchData('Top Tutorials');
+    if (!$paths) {
+      return;
     }
-
-    if (isset($top_tutorials)) {
-      $this->buildSaveBlock(9, $top_tutorials, 153, "Top Tutorials", "/tutorial/search", "top-tutorials");
-    }
-
+    $top_tutorials = $this->resolvePages($paths, '/tutorial/', self::TUTORIAL_EXCLUDES, self::BLOCK_COUNT);
+    $this->buildSaveBlock(self::BLOCK_COUNT, $top_tutorials, 153, "Top Tutorials", "/tutorial/search", "top-tutorials");
   }
 
   /**
@@ -369,14 +325,7 @@ class TopPages {
    * @param string $block_class
    *   CSS class to apply to the list element.
    */
-  private function buildSaveBlock($count, $top_pages, $block_id, $block_title, $block_url, $block_class) {
-    if ($top_pages === NULL) {
-      $this->logger->debug('Faulty JSON');
-      $this->teamsAlert->sendMessage("Front Page - $block_title - Faulty JSON", ['live']);
-      return;
-    }
-
-    // If top_pages is empty, set to empty array.
+  private function buildSaveBlock($count, array $top_pages, $block_id, $block_title, $block_url, $block_class) {
     if (count($top_pages) == $count) {
       $top_list_html = "<h2><a href='$block_url'>$block_title</a></h2><ul class='$block_class gray-links force-list-style'>\n";
 
@@ -388,6 +337,13 @@ class TopPages {
 
       $block = $this->entityTypeManager->getStorage('block_content');
       $tsp_block = $block->load($block_id);
+      if ($tsp_block === NULL) {
+        $this->logger->error('@title block @id does not exist.', [
+          '@title' => $block_title,
+          '@id' => $block_id,
+        ]);
+        return;
+      }
       $tsp_block->body->value = $top_list_html;
       $tsp_block->body->format = 'rich_text';
       $tsp_block->save();
@@ -398,44 +354,6 @@ class TopPages {
       $this->teamsAlert->sendMessage($block_title . ' count set to ' . $count . ', but the returned count is ' . count($top_pages) . ' instead. So no update happened.', ['live']);
       $this->logger->debug($block_title . ' count set to ' . $count . ', but the returned count is ' . count($top_pages) . ' instead. So no update happened.');
     }
-  }
-
-  /**
-   * Fetch a page and parse its HTML title element.
-   *
-   * @param string $url
-   *   The relative URL of the page to fetch.
-   *
-   * @return string
-   *   The page title, or 'Log in' if the page is inaccessible.
-   */
-  private function titleLookup($url) {
-    $response = $this->httpClient->request('GET', $this->host . $url);
-    $response_code = $response->getStatusCode();
-
-    if ($response_code == 200) {
-      $page = $response->getBody()->getContents();
-
-      if (preg_match("/<title>(.*?)<\/title>/is", $page, $matches)) {
-        $title = $matches[1];
-      }
-      else {
-        $title = '';
-      }
-      $title = explode(' | ', $title)[0];
-      // Title is already HTML-encoded; decode so it isn't escaped twice.
-      $title = trim(Html::decodeEntities($title));
-
-      // Make sure no redirect to SSO login.
-      if ($response->getHeader('Server')[0] != 'nginx') {
-        $title = 'Log in';
-      }
-    }
-    else {
-      $title = 'Log in';
-    }
-
-    return $title;
   }
 
 }
