@@ -1,0 +1,14 @@
+/**
+ * @file
+ * Shared fixes for Choices.js selects on admin forms.
+ *
+ * Choices' dropdown defaults to z-index 1. CKEditor 5 toolbar dropdown
+ * arrows (svg.ck-dropdown__arrow) also use z-index 1 (--ck-z-default) and
+ * come later in the DOM, so they painted on top of an open Choices dropdown
+ * over the editor. 10 clears them while staying under Gin's sticky header
+ * (z-index 97+), Drupal dialogs, and CKEditor's own stuck toolbar (1000).
+ */
+
+.choices {
+  --choices-z-index: 10;
+}

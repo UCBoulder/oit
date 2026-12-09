@@ -400,6 +400,10 @@ class FormHooks {
         ];
         $form['field_access_control_2']['#group'] = 'oit_webform_extras';
         $form['field_oit_category']['#group'] = 'oit_webform_extras';
+        $form['#attached']['library'][] = 'webform/webform.element.choices';
+        // Webform picker: options are grouped by webform category (optgroups).
+        self::attachChoices($form, ['webform', 'widget', 0, 'target_id'], 10);
+        self::attachChoicesTree($form, ['field_oit_category', 'widget'], 10, 1, 1);
         break;
 
       case 'node_tutorial_form':
@@ -428,9 +432,12 @@ class FormHooks {
   /**
    * Turns a select element into a Choices.js element.
    *
+   * Attaches the oit/choices library (webform's Choices behavior plus shared
+   * CSS fixes) to the element, so callers need nothing else.
+   *
    * @param array<string, mixed> $form
    *   The form array, passed by reference.
-   * @param array<int, string> $parents
+   * @param array<int, int|string> $parents
    *   The array parents of the select element within the form.
    * @param int $search_limit
    *   The Choices searchResultLimit option; -1 means unlimited.
@@ -445,6 +452,8 @@ class FormHooks {
     $element = &NestedArray::getValue($form, $parents);
     $element['#attributes']['class'][] = $class;
     $element['#attributes']['data-options'] = json_encode(['searchResultLimit' => $search_limit]);
+    // Choices plus shared fixes (dropdown z-index above CKEditor toolbars).
+    $element['#attached']['library'][] = 'oit/choices';
   }
 
   /**
@@ -457,7 +466,7 @@ class FormHooks {
    *
    * @param array<string, mixed> $form
    *   The form array, passed by reference.
-   * @param array<int, string> $parents
+   * @param array<int, int|string> $parents
    *   The array parents of the select element within the form.
    * @param int $search_limit
    *   The Choices searchResultLimit option; -1 means unlimited.
