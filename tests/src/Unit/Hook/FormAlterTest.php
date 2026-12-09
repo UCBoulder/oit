@@ -813,6 +813,33 @@ class FormAlterTest extends DrupalUnitTestCase {
     ];
   }
 
+  /**
+   * Tests the webform node form applies Choices to its selects.
+   */
+  #[DataProvider('webformNodeFormIdProvider')]
+  public function testWebformNodeFormAppliesChoices(string $form_id): void {
+    $form = $this->formWithWidgets(['field_oit_category']);
+    $form['webform']['widget'][0]['target_id'] = ['#type' => 'webform_entity_select'];
+    $form = $this->runFormAlter($form_id, $form);
+
+    $this->assertContains('webform/webform.element.choices', $form['#attached']['library']);
+    $this->assertChoices($form['webform']['widget'][0]['target_id'], 10);
+    $this->assertChoicesTree($form['field_oit_category']['widget'], 10, 1, 1);
+  }
+
+  /**
+   * Data provider for webform node form ids.
+   *
+   * @return array<string, array<int, string>>
+   *   Test cases.
+   */
+  public static function webformNodeFormIdProvider(): array {
+    return [
+      'node_webform_form' => ['node_webform_form'],
+      'node_webform_edit_form' => ['node_webform_edit_form'],
+    ];
+  }
+
   /* --------------------------------------------------------------------
    * Choices.js integration.
    * ------------------------------------------------------------------ */
@@ -847,6 +874,7 @@ class FormAlterTest extends DrupalUnitTestCase {
   protected function assertChoices(array $element, int $limit, string $class = 'js-webform-choices'): void {
     $this->assertContains($class, $element['#attributes']['class']);
     $this->assertSame('{"searchResultLimit":' . $limit . '}', $element['#attributes']['data-options']);
+    $this->assertContains('oit/choices', $element['#attached']['library']);
   }
 
   /**
