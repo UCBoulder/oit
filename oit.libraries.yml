@@ -9,12 +9,6 @@ oit_404:
   license:
     name: 'GPL-2.0-or-later'
     url: 'https://www.drupal.org/licensing/faq'
-oit_node_news_form:
-  js:
-    js/oit_node_news_form.js: {}
-  license:
-    name: 'GPL-2.0-or-later'
-    url: 'https://www.drupal.org/licensing/faq'
 oit_node_page_form:
   js:
     js/oit_node_page_form.js: {}
@@ -23,6 +17,29 @@ oit_node_page_form:
     - core/drupal
     - core/once
     - oit/oit_clipboard
+  license:
+    name: 'GPL-2.0-or-later'
+    url: 'https://www.drupal.org/licensing/faq'
+choices:
+  css:
+    component:
+      css/oit_choices.css: {}
+  dependencies:
+    - webform/webform.element.choices
+  license:
+    name: 'GPL-2.0-or-later'
+    url: 'https://www.drupal.org/licensing/faq'
+choices_tree:
+  css:
+    component:
+      css/oit_choices_tree.css: {}
+  js:
+    js/oit_choices_tree.js: {}
+  dependencies:
+    - core/jquery
+    - core/drupal
+    - core/once
+    - oit/choices
   license:
     name: 'GPL-2.0-or-later'
     url: 'https://www.drupal.org/licensing/faq'
@@ -120,17 +137,6 @@ gin_sa:
   css:
     theme:
       css/gin_servicealert.css: {}
-  license:
-    name: 'GPL-2.0-or-later'
-    url: 'https://www.drupal.org/licensing/faq'
-gin_select:
-  js:
-    js/gin_add_select2.js: {}
-  dependencies:
-    - core/drupal
-    - core/jquery
-    - core/once
-    - webform/webform.element.select2
   license:
     name: 'GPL-2.0-or-later'
     url: 'https://www.drupal.org/licensing/faq'
