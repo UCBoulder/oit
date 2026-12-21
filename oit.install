@@ -789,3 +789,10 @@ function oit_update_10022() {
 
   return t('Deleted @count shortcuts and uninstalled the shortcut module.', ['@count' => $count]);
 }
+
+/**
+ * Delete the unused ban_ip_questionable state key.
+ */
+function oit_update_10023(): void {
+  \Drupal::state()->delete('ban_ip_questionable');
+}

@@ -26,8 +26,6 @@ services:
     class: Drupal\oit\Plugin\Util\LatestAutoBan
     arguments:
       [
-        "@encryption",
-        "@key.repository",
         "@database",
         "@oit.teamsalert",
         "@state",

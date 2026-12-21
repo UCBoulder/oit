@@ -15,14 +15,16 @@ class CronManager {
   }
 
   /**
-   * Teams message for banned ips and check against abuse database.
+   * Teams message with the count of newly banned ips.
    */
   public static function autoBan(): void {
-    // Send message when new banned ip is added.
+    // Send message when new banned ips were added. Do nothing if the latest
+    // ID is lower, which happens when rows are deleted. IDs are not reused, so
+    // the stored ID is intentionally left alone.
     $latest_ban = \Drupal::service('oit.latestAutoBan');
     $current_ban_id = $latest_ban->latestBanId;
     $last_ban_id = $latest_ban->lastBanId;
-    if ($current_ban_id != $last_ban_id) {
+    if ($current_ban_id > $last_ban_id) {
       $latest_ban->messageLatestIps();
     }
   }
