@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\oit\Unit\Hook;
 
+use Drupal\Core\Field\FieldItemListInterface;
 use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\node\NodeInterface;
@@ -10,6 +11,7 @@ use Drupal\oit\Plugin\Domain;
 use Drupal\Tests\UnitTestCase as DrupalUnitTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\CoversMethod;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -19,6 +21,7 @@ use PHPUnit\Framework\Attributes\Group;
 #[CoversClass(PageAttachmentsHooks::class)]
 #[CoversMethod(PageAttachmentsHooks::class, '__construct')]
 #[CoversMethod(PageAttachmentsHooks::class, 'pageAttachmentsAlter')]
+#[CoversMethod(PageAttachmentsHooks::class, 'isStaleNode')]
 class PageAttachmentsHooksTest extends DrupalUnitTestCase {
 
   /**
@@ -283,6 +286,99 @@ class PageAttachmentsHooksTest extends DrupalUnitTestCase {
 
     $this->assertSame(['oit/oit_icon_extras'], $attachments['#attached']['library']);
     $this->assertArrayNotHasKey('html_head', $attachments['#attached']);
+  }
+
+  /**
+   * Tests only the search page routes get a robots noindex tag.
+   *
+   * @param string|null $route_name
+   *   The current route name.
+   * @param bool $expected
+   *   Whether the noindex tag is expected.
+   */
+  #[DataProvider('noindexRouteProvider')]
+  public function testPageAttachmentsAlterAddsNoindexToSearchRoutes(?string $route_name, bool $expected): void {
+    $this->routeMatch->method('getRouteName')->willReturn($route_name);
+    $this->routeMatch->method('getParameter')->willReturn(NULL);
+    $this->domain->method('getDomain')->willReturn('cu');
+
+    $attachments = [];
+    $hooks = new PageAttachmentsHooks($this->routeMatch, $this->domain, $this->currentUser);
+    $hooks->pageAttachmentsAlter($attachments);
+
+    $robots = $this->getHtmlHeadAttachmentByKey($attachments['#attached']['html_head'] ?? [], 'oit-robots-noindex');
+    if (!$expected) {
+      $this->assertNull($robots);
+      return;
+    }
+    $this->assertSame('meta', $robots['#tag']);
+    $this->assertSame(['name' => 'robots', 'content' => 'noindex, follow'], $robots['#attributes']);
+  }
+
+  /**
+   * Provides route names and whether they should be marked noindex.
+   *
+   * @return array<string, array{string|null, bool}>
+   *   The test cases.
+   */
+  public static function noindexRouteProvider(): array {
+    return [
+      'service search' => ['view.service_search.page_1', TRUE],
+      'tutorial search' => ['view.tutorials_search.page_1', TRUE],
+      'node page' => ['entity.node.canonical', FALSE],
+      'no route' => [NULL, FALSE],
+    ];
+  }
+
+  /**
+   * Tests archived news and old service alerts get a robots noindex tag.
+   *
+   * @param string $type
+   *   The node type.
+   * @param string $archive
+   *   The field_news_archive value, or an empty string when unset.
+   * @param string $created
+   *   The created date, relative to now.
+   * @param bool $expected
+   *   Whether the noindex tag is expected.
+   */
+  #[DataProvider('noindexNodeProvider')]
+  public function testPageAttachmentsAlterAddsNoindexToStaleNodes(string $type, string $archive, string $created, bool $expected): void {
+    $field = $this->createMock(FieldItemListInterface::class);
+    $field->method('getString')->willReturn($archive);
+    $node = $this->createMock(NodeInterface::class);
+    $node->method('id')->willReturn(999);
+    $node->method('getType')->willReturn($type);
+    $node->method('getCreatedTime')->willReturn(strtotime($created));
+    $node->method('get')->with('field_news_archive')->willReturn($field);
+    $this->routeMatch->method('getRouteName')->willReturn('entity.node.canonical');
+    $this->routeMatch->method('getParameter')->willReturn($node);
+    $this->domain->method('getDomain')->willReturn('cu');
+
+    $attachments = [];
+    $hooks = new PageAttachmentsHooks($this->routeMatch, $this->domain, $this->currentUser);
+    $hooks->pageAttachmentsAlter($attachments);
+
+    $robots = $this->getHtmlHeadAttachmentByKey($attachments['#attached']['html_head'] ?? [], 'oit-robots-noindex');
+    $this->assertSame($expected ? 'noindex, follow' : NULL, $robots['#attributes']['content'] ?? NULL);
+  }
+
+  /**
+   * Provides nodes and whether they should be marked noindex.
+   *
+   * @return array<string, array{string, string, string, bool}>
+   *   The test cases.
+   */
+  public static function noindexNodeProvider(): array {
+    return [
+      'archived news' => ['news', '3', '-91 days', TRUE],
+      'current article' => ['news', '1', '-1 year', FALSE],
+      'announcement' => ['news', '2', '-1 year', FALSE],
+      'news without archive value' => ['news', '', '-1 year', FALSE],
+      'alert past cutoff' => ['service_alert', '', '-3 months -1 day', TRUE],
+      'alert within cutoff' => ['service_alert', '', '-3 months +1 day', FALSE],
+      'old page' => ['page', '', '-5 years', FALSE],
+    ];
   }
 
   /**

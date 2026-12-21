@@ -6,6 +6,7 @@ use Drupal\Component\Serialization\Json;
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Session\AccountProxyInterface;
+use Drupal\node\NodeInterface;
 use Drupal\oit\Plugin\Domain;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
@@ -40,6 +41,27 @@ class PageAttachmentsHooks {
   protected const CHATBOT_WIDGET_SCRIPT_URL = 'https://widget.goodkind.com/gk-chatbot-widget.js';
 
   /**
+   * Search page routes that should be kept out of search engine indexes.
+   *
+   * These paths must stay crawlable in robots.txt, otherwise search engines
+   * never see the noindex tag.
+   */
+  protected const NOINDEX_ROUTES = [
+    'view.service_search.page_1',
+    'view.tutorials_search.page_1',
+  ];
+
+  /**
+   * The field_news_archive value for archived news.
+   */
+  protected const NEWS_ARCHIVED = 3;
+
+  /**
+   * How old a service alert must be before it is marked noindex.
+   */
+  protected const SERVICE_ALERT_NOINDEX_AGE = '-3 months';
+
+  /**
    * Constructs a new PageAttachmentsHooks object.
    *
    * @param \Drupal\Core\Routing\RouteMatchInterface $routeMatch
@@ -69,15 +91,27 @@ class PageAttachmentsHooks {
     $attachments['#attached']['library'][] = 'oit/oit_icon_extras';
 
     $node = $this->routeMatch->getParameter('node');
+    $type = $node instanceof NodeInterface ? $node->getType() : NULL;
+
+    if (in_array($this->routeMatch->getRouteName(), self::NOINDEX_ROUTES, TRUE)
+      || ($node instanceof NodeInterface && $this->isStaleNode($node, $type))) {
+      $robots = [
+        '#tag' => 'meta',
+        '#attributes' => [
+          'name' => 'robots',
+          'content' => 'noindex, follow',
+        ],
+      ];
+      $attachments['#attached']['html_head'][] = [$robots, 'oit-robots-noindex'];
+    }
+
     if (!is_null($node)) {
       $id = is_string($node) ? $node : $node->id();
       if ($id == self::DOWNLOADS_NODE_ID) {
         $attachments['#attached']['library'][] = 'oit/downloads_search';
       }
-      if (!is_string($node)) {
-        if ($node->getType() == 'tutorial') {
-          $attachments['#attached']['library'][] = 'dingo/tutorial';
-        }
+      if ($type === 'tutorial') {
+        $attachments['#attached']['library'][] = 'dingo/tutorial';
       }
     }
     $domain = $this->domain->getDomain();
@@ -117,6 +151,25 @@ class PageAttachmentsHooks {
         $attachments['#attached']['html_head'][] = [$chatbot_widget, 'gk-chatbot-widget'];
       }
     }
+  }
+
+  /**
+   * Checks whether a node is archived news or an old service alert.
+   *
+   * @param \Drupal\node\NodeInterface $node
+   *   The node being viewed.
+   * @param string|null $type
+   *   The node type.
+   *
+   * @return bool
+   *   TRUE if the node should be kept out of search engine indexes.
+   */
+  protected function isStaleNode(NodeInterface $node, ?string $type): bool {
+    return match ($type) {
+      'news' => (int) $node->get('field_news_archive')->getString() === self::NEWS_ARCHIVED,
+      'service_alert' => $node->getCreatedTime() < strtotime(self::SERVICE_ALERT_NOINDEX_AGE),
+      default => FALSE,
+    };
   }
 
 }
