@@ -57,6 +57,8 @@ oit_pass:
   css:
     theme:
       css/oit_pass.css: {}
+  dependencies:
+    - core/jquery
 loading:
   js:
     js/loading.js: {}
@@ -89,8 +91,9 @@ spacemonkey:
     theme:
       css/spacemonkey.css: {}
   dependencies:
-    - core/jquery
+    - core/drupal
     - core/drupalSettings
+    - core/jquery
   license:
     name: 'GPL-2.0-or-later'
     url: 'https://www.drupal.org/licensing/faq'
