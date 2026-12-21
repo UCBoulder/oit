@@ -37,7 +37,7 @@ class NavigationHooks {
    *
    * Adds a "Go to" button that opens the Coffee pop-up.
    *
-   * @return array
+   * @return array<string, array<string, mixed>>
    *   Render arrays keyed by item name.
    */
   #[Hook('navigation_content_top')]
@@ -86,6 +86,9 @@ class NavigationHooks {
    * menu_link_content items is a UUID with no matching icon, so the button
    * falls back to the first two letters of the title. Give the top-level
    * items of the navigation-shortcut menu the OIT shortcuts icon instead.
+   *
+   * @param array<string, mixed> $variables
+   *   The preprocess variables, passed by reference.
    */
   #[Hook('preprocess_navigation_menu')]
   public function preprocessNavigationMenu(array &$variables): void {

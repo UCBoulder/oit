@@ -15,7 +15,6 @@ use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
-use Drupal\Component\Utility\NestedArray;
 use Drupal\Component\Utility\UrlHelper;
 use Drupal\Component\Utility\Xss;
 use Drupal\node\NodeInterface;
@@ -444,16 +443,31 @@ class FormHooks {
    * @param string $class
    *   The class that selects the JS behavior initializing Choices. Defaults
    *   to webform's generic Choices behavior.
+   * @param array<string, string> $attributes
+   *   Extra HTML attributes to set on the element.
+   * @param list<string> $libraries
+   *   Extra libraries to attach after oit/choices.
    */
-  public static function attachChoices(array &$form, array $parents, int $search_limit, string $class = 'js-webform-choices'): void {
-    if (!NestedArray::keyExists($form, $parents)) {
-      return;
+  public static function attachChoices(array &$form, array $parents, int $search_limit, string $class = 'js-webform-choices', array $attributes = [], array $libraries = []): void {
+    // Walk down by reference instead of using NestedArray::getValue(), whose
+    // untyped by-ref parameter would erase the form array's key type.
+    $element = &$form;
+    foreach ($parents as $parent) {
+      if (!is_array($element) || !array_key_exists($parent, $element)) {
+        return;
+      }
+      $element = &$element[$parent];
     }
-    $element = &NestedArray::getValue($form, $parents);
     $element['#attributes']['class'][] = $class;
     $element['#attributes']['data-options'] = json_encode(['searchResultLimit' => $search_limit]);
+    foreach ($attributes as $name => $value) {
+      $element['#attributes'][$name] = $value;
+    }
     // Choices plus shared fixes (dropdown z-index above CKEditor toolbars).
     $element['#attached']['library'][] = 'oit/choices';
+    foreach ($libraries as $library) {
+      $element['#attached']['library'][] = $library;
+    }
   }
 
   /**
@@ -478,14 +492,10 @@ class FormHooks {
    *   menus (the "<Menu>" roots are depth 0) and 1 for taxonomy.
    */
   public static function attachChoicesTree(array &$form, array $parents, int $search_limit, int $step, int $offset): void {
-    if (!NestedArray::keyExists($form, $parents)) {
-      return;
-    }
-    self::attachChoices($form, $parents, $search_limit, 'oit-choices-tree');
-    $element = &NestedArray::getValue($form, $parents);
-    $element['#attributes']['data-tree-step'] = (string) $step;
-    $element['#attributes']['data-tree-offset'] = (string) $offset;
-    $element['#attached']['library'][] = 'oit/choices_tree';
+    self::attachChoices($form, $parents, $search_limit, 'oit-choices-tree', [
+      'data-tree-step' => (string) $step,
+      'data-tree-offset' => (string) $offset,
+    ], ['oit/choices_tree']);
   }
 
   /**

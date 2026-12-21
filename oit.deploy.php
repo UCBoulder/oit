@@ -297,6 +297,9 @@ function oit_deploy_10004_sitemap_exclude_redirects() {
  * Drupal 12. Menu link access checks hide links a user cannot reach, so a
  * single menu covers the old per-role shortcut sets. All links are nested
  * under a single "Shortcuts" parent item.
+ *
+ * @return \Drupal\Core\StringTranslation\TranslatableMarkup
+ *   A message describing the result.
  */
 function oit_deploy_10005_navigation_shortcut_links() {
   $menu_name = 'navigation-shortcut';

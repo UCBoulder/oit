@@ -757,6 +757,9 @@ function oit_update_10021(): void {
 
 /**
  * Delete all shortcuts and uninstall the shortcut module.
+ *
+ * @return \Drupal\Core\StringTranslation\TranslatableMarkup
+ *   A message describing the result.
  */
 function oit_update_10022() {
   if (!\Drupal::moduleHandler()->moduleExists('shortcut')) {
